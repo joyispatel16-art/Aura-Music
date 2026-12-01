@@ -1,0 +1,6 @@
+{
+  "name": "Aura Music",
+  "description": "Ad-free Spotify alternative with YouTube streaming, offline downloads, 5-band EQ sound amplifier, and Bajaj Chetak EV Bluetooth MediaSession integration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

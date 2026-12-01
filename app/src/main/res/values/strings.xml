@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Aura Music</string>
+    <string name="tab_discover">Discover</string>
+    <string name="tab_youtube">YouTube</string>
+    <string name="tab_search">Search</string>
+    <string name="tab_offline">Offline</string>
+    <string name="tab_amplifier">Amplifier</string>
+    <string name="tab_rider">Chetak Ride</string>
+</resources>
