@@ -121,10 +121,10 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
                 // Wire notification & Chetak handlebar actions to trigger current active player (YouTube or local)
                 service.externalMediaActionListener = object : MusicPlaybackService.ExternalMediaActionListener {
                     override fun onPlay() {
-                        togglePlayPause()
+                        playPlayback()
                     }
                     override fun onPause() {
-                        togglePlayPause()
+                        pausePlayback()
                     }
                     override fun onNext() {
                         skipNext()
@@ -162,9 +162,19 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
 
     private var youTubeWebView: android.webkit.WebView? = null
     val isPlayingFromYouTube = MutableStateFlow(false)
+    val hasOpenedYouTube = MutableStateFlow(false)
 
     fun registerYouTubeWebView(webView: android.webkit.WebView) {
         youTubeWebView = webView
+    }
+
+    fun resetYouTubeWebView() {
+        val old = youTubeWebView
+        youTubeWebView = null
+        try {
+            (old?.parent as? android.view.ViewGroup)?.removeView(old)
+            old?.destroy()
+        } catch (_: Exception) {}
     }
 
     fun getOrCreateYouTubeWebView(context: Context): android.webkit.WebView {
@@ -173,10 +183,12 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT
             )
-            val cookieManager = android.webkit.CookieManager.getInstance()
-            cookieManager.setAcceptCookie(true)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                cookieManager.setAcceptThirdPartyCookies(this, true)
+            runCatching {
+                val cookieManager = android.webkit.CookieManager.getInstance()
+                cookieManager.setAcceptCookie(true)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    cookieManager.setAcceptThirdPartyCookies(this, true)
+                }
             }
             settings.apply {
                 javaScriptEnabled = true
@@ -203,10 +215,18 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun onYouTubeTrackChanged(title: String, artist: String, isPlaying: Boolean) {
         if (title.isBlank()) return
+        val resolvedArtist = if (artist.isBlank()) "YouTube Music" else artist
+        val existing = currentTrack.value
+        val unchanged = isPlayingFromYouTube.value &&
+            existing?.title == title &&
+            existing.artist == resolvedArtist &&
+            this.isPlaying.value == isPlaying
+        if (unchanged) return
+
         val ytTrack = Track(
             id = "yt_" + title.hashCode().toString(),
             title = title,
-            artist = if (artist.isBlank()) "YouTube Music" else artist,
+            artist = resolvedArtist,
             album = "YouTube Stream",
             durationMs = 240000L,
             audioUrl = "https://music.youtube.com",
@@ -220,7 +240,19 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
         playbackService?.updateMediaMetadataFromExternal(ytTrack, isPlaying)
     }
 
+    private fun pauseYouTubeIfActive() {
+        youTubeWebView?.post {
+            youTubeWebView?.evaluateJavascript(
+                "(function(){ var v = document.querySelector('video'); if (v && !v.paused) { window.__auraUserPaused = true; v.pause(); } })()",
+                null
+            )
+        }
+    }
+
     fun playTrack(track: Track, tracksQueue: List<Track>? = null) {
+        if (isPlayingFromYouTube.value) {
+            pauseYouTubeIfActive()
+        }
         isPlayingFromYouTube.value = false
         val queue = tracksQueue ?: repository.curatedCatalog
         val index = queue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
@@ -231,7 +263,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
         playbackService?.refreshNotification()
     }
 
-    fun togglePlayPause() {
+    fun playPlayback() {
         if (currentTrack.value == null && !isPlayingFromYouTube.value) {
             val defaultTrack = repository.curatedCatalog.firstOrNull()
             if (defaultTrack != null) {
@@ -239,25 +271,18 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
                 return
             }
         }
-
-        if (isPlayingFromYouTube.value || youTubeWebView != null) {
+        if (isPlayingFromYouTube.value && youTubeWebView != null) {
             youTubeWebView?.post {
                 youTubeWebView?.evaluateJavascript(
                     """
                     (function(){ 
                         var v = document.querySelector('video'); 
                         if (v) { 
-                            if (v.paused) { 
-                                window.__auraUserPaused = false;
-                                v.play(); 
-                            } else { 
-                                window.__auraUserPaused = true;
-                                v.pause(); 
-                            } 
+                            window.__auraUserPaused = false;
+                            v.play(); 
                         } else { 
-                            var btn = document.querySelector('.play-pause-button') || 
-                                      document.querySelector('[aria-label="Play"]') || 
-                                      document.querySelector('[aria-label="Pause"]') ||
+                            var btn = document.querySelector('[aria-label="Play"]') || 
+                                      document.querySelector('.play-pause-button') || 
                                       document.querySelector('.ytp-play-button'); 
                             if (btn) btn.click(); 
                         } 
@@ -266,18 +291,55 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
                     null
                 )
             }
-            val newPlayState = !this.isPlaying.value
-            this.isPlaying.value = newPlayState
+            this.isPlaying.value = true
             currentTrack.value?.let { track ->
-                playbackService?.updateMediaMetadataFromExternal(track, newPlayState)
+                playbackService?.updateMediaMetadataFromExternal(track, true)
             }
         } else {
-            playbackService?.togglePlayPause()
+            playbackService?.resume()
+        }
+    }
+
+    fun pausePlayback() {
+        if (isPlayingFromYouTube.value && youTubeWebView != null) {
+            youTubeWebView?.post {
+                youTubeWebView?.evaluateJavascript(
+                    """
+                    (function(){ 
+                        var v = document.querySelector('video'); 
+                        if (v) { 
+                            window.__auraUserPaused = true;
+                            v.pause(); 
+                        } else { 
+                            var btn = document.querySelector('[aria-label="Pause"]') || 
+                                      document.querySelector('.play-pause-button') || 
+                                      document.querySelector('.ytp-play-button'); 
+                            if (btn) btn.click(); 
+                        } 
+                    })()
+                    """.trimIndent(),
+                    null
+                )
+            }
+            this.isPlaying.value = false
+            currentTrack.value?.let { track ->
+                playbackService?.updateMediaMetadataFromExternal(track, false)
+            }
+        } else {
+            playbackService?.pause()
+        }
+    }
+
+    fun togglePlayPause() {
+        if (this.isPlaying.value) {
+            pausePlayback()
+        } else {
+            playPlayback()
         }
     }
 
     fun skipNext() {
-        if (isPlayingFromYouTube.value || youTubeWebView != null) {
+        if (isPlayingFromYouTube.value && youTubeWebView != null) {
             youTubeWebView?.post {
                 youTubeWebView?.evaluateJavascript(
                     """
@@ -306,7 +368,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun skipPrevious() {
-        if (isPlayingFromYouTube.value || youTubeWebView != null) {
+        if (isPlayingFromYouTube.value && youTubeWebView != null) {
             youTubeWebView?.post {
                 youTubeWebView?.evaluateJavascript(
                     """
@@ -453,6 +515,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     override fun onCleared() {
+        resetYouTubeWebView()
         if (isBound) {
             getApplication<Application>().unbindService(serviceConnection)
             isBound = false

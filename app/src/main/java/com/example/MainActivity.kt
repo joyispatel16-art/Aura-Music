@@ -97,6 +97,13 @@ fun AuraMusicApp(viewModel: AuraMusicViewModel) {
     val currentPosition by viewModel.currentPosition.collectAsState()
     val duration by viewModel.duration.collectAsState()
     val isChetakConnected by viewModel.isChetakConnected.collectAsState()
+    val hasOpenedYouTube by viewModel.hasOpenedYouTube.collectAsState()
+
+    LaunchedEffect(currentTab) {
+        if (currentTab == AuraNavTab.YOUTUBE && !hasOpenedYouTube) {
+            viewModel.hasOpenedYouTube.value = true
+        }
+    }
 
     // Request permissions (Notifications for foreground media service & audio read)
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -265,17 +272,19 @@ fun AuraMusicApp(viewModel: AuraMusicViewModel) {
             }
         ) { innerPadding ->
             Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-                // Persistent YouTube Player: Stays alive in background so audio playback never stops!
-                Box(
-                    modifier = if (currentTab == AuraNavTab.YOUTUBE) {
-                        Modifier.fillMaxSize()
-                    } else {
-                        Modifier
-                            .size(1.dp)
-                            .alpha(0.001f)
+                // Persistent YouTube Player: Initialized on first visit and kept alive in background so audio never stops
+                if (hasOpenedYouTube || currentTab == AuraNavTab.YOUTUBE) {
+                    Box(
+                        modifier = if (currentTab == AuraNavTab.YOUTUBE) {
+                            Modifier.fillMaxSize()
+                        } else {
+                            Modifier
+                                .size(1.dp)
+                                .alpha(0.001f)
+                        }
+                    ) {
+                        YouTubeMusicPlayer(viewModel = viewModel)
                     }
-                ) {
-                    YouTubeMusicPlayer(viewModel = viewModel)
                 }
 
                 // Foreground active screens

@@ -313,55 +313,69 @@ fun YouTubeMusicPlayer(
         }
 
         // Embedded YouTube Player WebView
+        var webViewKey by remember { mutableStateOf(0) }
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
         ) {
-            AndroidView(
-                factory = { context ->
-                    val wv = viewModel.getOrCreateYouTubeWebView(context)
-                    (wv.parent as? ViewGroup)?.removeView(wv)
-                    webViewInstance = wv
+            androidx.compose.runtime.key(webViewKey) {
+                AndroidView(
+                    factory = { context ->
+                        val wv = viewModel.getOrCreateYouTubeWebView(context)
+                        (wv.parent as? ViewGroup)?.removeView(wv)
+                        webViewInstance = wv
 
-                    wv.webViewClient = object : WebViewClient() {
-                        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                            isLoading = true
-                            super.onPageStarted(view, url, favicon)
-                        }
+                        wv.webViewClient = object : WebViewClient() {
+                            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                isLoading = true
+                                super.onPageStarted(view, url, favicon)
+                            }
 
-                        override fun onPageFinished(view: WebView?, url: String?) {
-                            isLoading = false
-                            val cookies = CookieManager.getInstance().getCookie(url)
-                            val hasAuthCookie = cookies != null && (cookies.contains("SAPISID") || cookies.contains("SID") || cookies.contains("HSID"))
-                            isAccountSignedIn = hasAuthCookie
-                            injectMetadataObserver(view)
-                            super.onPageFinished(view, url)
-                        }
-
-                        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                            return false
-                        }
-                    }
-
-                    wv.webChromeClient = object : WebChromeClient() {
-                        override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                            isLoading = newProgress < 100
-                            if (newProgress > 50) {
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                isLoading = false
+                                val cookies = runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull()
+                                val hasAuthCookie = cookies != null && (cookies.contains("SAPISID") || cookies.contains("SID") || cookies.contains("HSID"))
+                                isAccountSignedIn = hasAuthCookie
                                 injectMetadataObserver(view)
+                                super.onPageFinished(view, url)
+                            }
+
+                            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                return false
+                            }
+
+                            override fun onRenderProcessGone(
+                                view: WebView?,
+                                detail: android.webkit.RenderProcessGoneDetail?
+                            ): Boolean {
+                                // Recover gracefully from GPU/rendernode renderer crashes without crashing the app
+                                viewModel.resetYouTubeWebView()
+                                webViewInstance = null
+                                webViewKey += 1
+                                return true
                             }
                         }
-                    }
 
-                    val cookies = CookieManager.getInstance().getCookie(wv.url)
-                    val hasAuthCookie = cookies != null && (cookies.contains("SAPISID") || cookies.contains("SID") || cookies.contains("HSID"))
-                    isAccountSignedIn = hasAuthCookie
+                        wv.webChromeClient = object : WebChromeClient() {
+                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                isLoading = newProgress < 100
+                                if (newProgress > 50) {
+                                    injectMetadataObserver(view)
+                                }
+                            }
+                        }
 
-                    injectMetadataObserver(wv)
-                    wv
-                },
-                modifier = Modifier.fillMaxSize()
-            )
+                        val cookies = runCatching { CookieManager.getInstance().getCookie(wv.url) }.getOrNull()
+                        val hasAuthCookie = cookies != null && (cookies.contains("SAPISID") || cookies.contains("SID") || cookies.contains("HSID"))
+                        isAccountSignedIn = hasAuthCookie
+
+                        injectMetadataObserver(wv)
+                        wv
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
 
         // Chetak Sync Banner below YouTube player

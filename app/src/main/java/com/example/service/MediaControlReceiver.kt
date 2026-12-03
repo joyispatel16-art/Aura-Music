@@ -22,7 +22,7 @@ class MediaControlReceiver : BroadcastReceiver() {
                     }
                     KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> {
                         // Forward to toggle
-                        serviceIntent.action = MusicPlaybackService.ACTION_PLAY
+                        serviceIntent.action = MusicPlaybackService.ACTION_TOGGLE
                         context.startService(serviceIntent)
                     }
                     KeyEvent.KEYCODE_MEDIA_NEXT -> {

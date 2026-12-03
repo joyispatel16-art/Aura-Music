@@ -80,6 +80,7 @@ class MusicPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener 
 
         const val ACTION_PLAY = "com.example.auramusic.ACTION_PLAY"
         const val ACTION_PAUSE = "com.example.auramusic.ACTION_PAUSE"
+        const val ACTION_TOGGLE = "com.example.auramusic.ACTION_TOGGLE"
         const val ACTION_NEXT = "com.example.auramusic.ACTION_NEXT"
         const val ACTION_PREV = "com.example.auramusic.ACTION_PREV"
         const val ACTION_STOP = "com.example.auramusic.ACTION_STOP"
@@ -533,6 +534,7 @@ class MusicPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener 
             .setLargeIcon(generateArtworkBitmap(track.title))
             .setContentIntent(openAppPendingIntent)
             .setOngoing(isPlaying)
+            .setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setCategory(Notification.CATEGORY_TRANSPORT)
             .addAction(Notification.Action.Builder(android.R.drawable.ic_media_previous, "Previous", prevPending).build())
@@ -628,6 +630,14 @@ class MusicPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener 
             ACTION_PAUSE -> {
                 if (externalMediaActionListener != null) externalMediaActionListener?.onPause()
                 else pause()
+            }
+            ACTION_TOGGLE -> {
+                if (externalMediaActionListener != null) {
+                    if (_isPlaying.value) externalMediaActionListener?.onPause()
+                    else externalMediaActionListener?.onPlay()
+                } else {
+                    togglePlayPause()
+                }
             }
             ACTION_NEXT -> {
                 if (externalMediaActionListener != null) externalMediaActionListener?.onNext()
